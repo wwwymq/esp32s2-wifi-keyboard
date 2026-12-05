@@ -178,7 +178,8 @@ setTimeout(function(){ if(!window.__kbdReady) location.reload(); }, 3000);
 <style>
   :root{--bg:#f5f6f8;--card:#fff;--key:#fff;--keyb:#d9dce1;--accent:#2b6cb0;--text:#1a202c}
   *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-  body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;background:var(--bg);color:var(--text);padding:10px;max-width:820px;margin:0 auto}
+  html{height:100%}
+  body{margin:0 auto;min-height:100vh;min-height:100dvh;display:flex;flex-direction:column;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;background:var(--bg);color:var(--text);padding:10px;max-width:820px}
   h1{font-size:16px;margin:4px 0 10px}
   .card{background:var(--card);border-radius:10px;padding:10px;margin-bottom:10px;box-shadow:0 1px 3px rgba(0,0,0,.08)}
   textarea{width:100%;min-height:66px;font-size:16px;padding:8px;border:1px solid #ccc;border-radius:6px;resize:vertical}
@@ -196,8 +197,16 @@ setTimeout(function(){ if(!window.__kbdReady) location.reload(); }, 3000);
   .tabs{display:flex;gap:6px;margin-bottom:10px}
   .tabs button{flex:1;padding:10px;font-size:14px;border-radius:8px}
   .tabs button.active{background:var(--accent);color:#fff;border-color:#1f5a99}
-  .page{display:none}
-  .page.on{display:block}
+  .page{display:none;flex:1;min-height:0;flex-direction:column}
+  .page.on{display:flex}
+  /* 键盘页：文本卡片固定高度，键盘卡片吃掉剩余高度 */
+  #page-kbd>.card:last-child{flex:1;min-height:0;display:flex;flex-direction:column}
+  #page-kbd .kbd{flex:1;min-height:0}
+  #page-kbd .kbd .krow{flex:1;min-height:0}
+  #page-kbd .kbd .krow button{height:100%}
+  /* 触摸板页：pad 填满剩余高度 */
+  #page-pad>.card{flex:1;min-height:0;display:flex;flex-direction:column}
+  #page-pad #pad{flex:1;min-height:0}
   #pad{touch-action:none;position:relative;width:100%;height:60vh;min-height:340px;
        border:2px dashed var(--keyb);border-radius:12px;background:linear-gradient(135deg,#fafbfc,#eef1f5);
        display:flex;align-items:center;justify-content:center;text-align:center;
@@ -217,20 +226,20 @@ setTimeout(function(){ if(!window.__kbdReady) location.reload(); }, 3000);
     .krow button{height:42px;font-size:12px;padding:6px 0;border-radius:4px}
     .hint{font-size:10px}
   }
-  /* 横屏且较矮：切换键竖排固定在左侧，垂直空间全部留给键盘 */
-  @media(orientation:landscape) and (max-height:500px){
-    body{padding:4px 6px;max-width:none}
+  /* 横屏：切换键竖排靠左，铺满视口，垂直空间全部留给键盘/触摸板 */
+  @media(orientation:landscape){
+    body{height:100dvh;min-height:0;padding:4px 6px;max-width:none;overflow:hidden}
     h1{display:none}
     .tabs{flex-direction:column;position:fixed;left:4px;top:4px;bottom:4px;
-          width:46px;margin:0;gap:6px;z-index:10}
+          width:44px;margin:0;gap:6px;z-index:10}
     .tabs button{flex:1;min-height:0;padding:4px 2px;font-size:12px;
                  writing-mode:vertical-rl;text-orientation:upright;letter-spacing:2px}
     .page{padding-left:54px}
-    .page.on{display:block}
-    .card{padding:5px;margin-bottom:5px}
-    textarea{min-height:34px}
-    .krow button{height:clamp(28px,8vh,44px)}
-    #pad{height:calc(100vh - 20px);min-height:0}
+    .card{padding:4px;margin-bottom:4px}
+    textarea{min-height:30px}
+    .hint{display:none}
+    .krow{gap:3px}
+    .krow button{font-size:12px;padding:2px 0}
   }
 </style>
 </head>
