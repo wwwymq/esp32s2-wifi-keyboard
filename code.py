@@ -199,11 +199,9 @@ setTimeout(function(){ if(!window.__kbdReady) location.reload(); }, 3000);
   .tabs button.active{background:var(--accent);color:#fff;border-color:#1f5a99}
   .page{display:none;flex:1;min-height:0;flex-direction:column}
   .page.on{display:flex}
-  /* 键盘页：文本卡片固定高度，键盘卡片吃掉剩余高度 */
-  #page-kbd>.card:last-child{flex:1;min-height:0;display:flex;flex-direction:column}
-  #page-kbd .kbd{flex:1;min-height:0}
-  #page-kbd .kbd .krow{flex:1;min-height:0}
-  #page-kbd .kbd .krow button{height:100%}
+  /* 键盘页：文本框吃掉剩余高度自适应，按钮保持固定高度不拉伸 */
+  #page-kbd>.card:first-child{flex:1;min-height:0;display:flex;flex-direction:column}
+  #page-kbd>.card:first-child textarea{flex:1;min-height:52px}
   /* 触摸板页：pad 填满剩余高度 */
   #page-pad>.card{flex:1;min-height:0;display:flex;flex-direction:column}
   #page-pad #pad{flex:1;min-height:0}
@@ -236,10 +234,10 @@ setTimeout(function(){ if(!window.__kbdReady) location.reload(); }, 3000);
                  writing-mode:vertical-rl;text-orientation:upright;letter-spacing:2px}
     .page{padding-left:54px}
     .card{padding:4px;margin-bottom:4px}
-    textarea{min-height:30px}
+    #page-kbd>.card:first-child textarea{min-height:26px}
     .hint{display:none}
     .krow{gap:3px}
-    .krow button{font-size:12px;padding:2px 0}
+    .krow button{height:clamp(26px,7vh,38px);font-size:12px;padding:2px 0}
   }
 </style>
 </head>
