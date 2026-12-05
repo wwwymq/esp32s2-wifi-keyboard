@@ -172,12 +172,19 @@ HTML = r"""
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <title>ESP32-S2 虚拟键盘</title>
 <script>
-// 页面若被截断（JS 未执行到底），3 秒后自动重载自愈
-setTimeout(function(){ if(!window.__kbdReady) location.reload(); }, 3000);
+setTimeout(function(){if(!window.__kbdReady)location.reload()},3000);
+document.addEventListener('dblclick',function(e){e.preventDefault()},false);
+document.addEventListener('gesturestart',function(e){e.preventDefault()},false);
+document.addEventListener('gesturechange',function(e){e.preventDefault()},false);
+document.addEventListener('touchstart',function(e){if(e.touches.length>1)e.preventDefault()},{passive:false,capture:true});
+document.addEventListener('touchmove',function(e){if(e.touches.length>1)e.preventDefault()},{passive:false,capture:true});
 </script>
 <style>
   :root{--bg:#f5f6f8;--card:#fff;--key:#fff;--keyb:#d9dce1;--accent:#2b6cb0;--text:#1a202c}
   *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  /* 禁止双击/多指缩放，仅保留单指滚动；触摸板自身仍可多点触控 */
+  html,body{touch-action:pan-x pan-y;overscroll-behavior:none}
+  button,textarea{touch-action:pan-x pan-y}
   html{height:100%}
   body{margin:0 auto;min-height:100vh;min-height:100dvh;display:flex;flex-direction:column;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;background:var(--bg);color:var(--text);padding:10px;max-width:820px}
   h1{font-size:16px;margin:4px 0 10px}
