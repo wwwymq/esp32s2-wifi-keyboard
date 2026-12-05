@@ -238,7 +238,7 @@ setTimeout(function(){ if(!window.__kbdReady) location.reload(); }, 3000);
     .page.on{display:block}
     .card{padding:4px;margin-bottom:4px}
     #page-kbd>.card:first-child textarea{min-height:52px}
-    #page-pad #pad{height:300px;min-height:0}
+    #page-pad #pad{height:calc(100vh - 16px);min-height:340px}
     .hint{display:none}
     .krow{gap:3px}
     .krow button{height:38px;font-size:12px;padding:2px 0}
@@ -288,174 +288,150 @@ setTimeout(function(){ if(!window.__kbdReady) location.reload(); }, 3000);
   </div>
 </div><!-- /page-pad -->
 
-<script>
-const layout = [
-  [['Esc','29'],['F1','3A'],['F2','3B'],['F3','3C'],['F4','3D'],['F5','3E'],['F6','3F'],['F7','40'],['F8','41'],['F9','42'],['F10','43'],['F11','44'],['F12','45']],
-  [['`','35'],['1','1E'],['2','1F'],['3','20'],['4','21'],['5','22'],['6','23'],['7','24'],['8','25'],['9','26'],['0','27'],['-','2D'],['=','2E'],['⌫','2A']],
-  [['Tab','2B'],['Q','14'],['W','1A'],['E','08'],['R','15'],['T','17'],['Y','1C'],['U','18'],['I','0C'],['O','12'],['P','13'],['[','2F'],[']','30'],['\\','31']],
-  [['⇪','39'],['A','04'],['S','16'],['D','07'],['F','09'],['G','0A'],['H','0B'],['J','0D'],['K','0E'],['L','0F'],[';','33'],["'",'34'],['↵','28',2]],
-  [['⇧','E1'],['Z','1D'],['X','1B'],['C','06'],['V','19'],['B','05'],['N','11'],['M','10'],[',','36'],['.','37'],['/','38'],['⇧','E5']],
-  [['Ctrl','E0'],['⊞','E3'],['Alt','E2'],['AltG','E6'],['Ctrl','E4'],['←','50'],['↑','52'],['↓','51'],['→','4F']],
-  [['Ins','49'],['Hm','4A'],['Pu','4B'],['Pd','4E'],['End','4D'],['Space','2C',5],['Del','4C'],['C+C','E0,06'],['C+V','E0,19'],['C+A','E0,04']]
+<script>const layout = [
+[['Esc','29'],['F1','3A'],['F2','3B'],['F3','3C'],['F4','3D'],['F5','3E'],['F6','3F'],['F7','40'],['F8','41'],['F9','42'],['F10','43'],['F11','44'],['F12','45']],
+[['`','35'],['1','1E'],['2','1F'],['3','20'],['4','21'],['5','22'],['6','23'],['7','24'],['8','25'],['9','26'],['0','27'],['-','2D'],['=','2E'],['⌫','2A']],
+[['Tab','2B'],['Q','14'],['W','1A'],['E','08'],['R','15'],['T','17'],['Y','1C'],['U','18'],['I','0C'],['O','12'],['P','13'],['[','2F'],[']','30'],['\\','31']],
+[['⇪','39'],['A','04'],['S','16'],['D','07'],['F','09'],['G','0A'],['H','0B'],['J','0D'],['K','0E'],['L','0F'],[';','33'],["'",'34'],['↵','28',2]],
+[['⇧','E1'],['Z','1D'],['X','1B'],['C','06'],['V','19'],['B','05'],['N','11'],['M','10'],[',','36'],['.','37'],['/','38'],['⇧','E5']],
+[['Ctrl','E0'],['⊞','E3'],['Alt','E2'],['AltG','E6'],['Ctrl','E4'],['←','50'],['↑','52'],['↓','51'],['→','4F']],
+[['Ins','49'],['Hm','4A'],['Pu','4B'],['Pd','4E'],['End','4D'],['Space','2C',5],['Del','4C'],['C+C','E0,06'],['C+V','E0,19'],['C+A','E0,04']]
 ];
 const activeMods = new Set();
 const statusEl = document.getElementById('status');
-
-// 探测鼠标 HID 是否就绪，未就绪时给出明确提示（需改 boot.py 并硬复位）
 fetch('/status').then(r=>r.json()).then(j=>{
-  if(!j.mouse) statusEl.textContent='鼠标未启用';
+if(!j.mouse) statusEl.textContent='鼠标未启用';
 }).catch(()=>{});
-
-// 串行请求队列：ESP32 单线程，避免并发 fetch 造成请求堆积/失败
 let busy = false, queue = [];
 function pump(){
-  if(busy || !queue.length) return;
-  busy = true;
-  const job = queue.shift();
-  run(job.url, job.msg, 0);
+if(busy || !queue.length) return;
+busy = true;
+const job = queue.shift();
+run(job.url, job.msg, 0);
 }
 function run(url, msg, attempt){
-  fetch(url).then(r=>{
-    if(!r.ok) throw new Error('HTTP ' + r.status);
-    statusEl.textContent = msg || '已发送';
-    busy = false; pump();
-  }).catch(()=>{
-    if(attempt < 2) setTimeout(()=>run(url, msg, attempt + 1), 150);
-    else { statusEl.textContent = '发送失败'; busy = false; pump(); }
-  });
+fetch(url).then(r=>{
+if(!r.ok) throw new Error('HTTP ' + r.status);
+statusEl.textContent = msg || '已发送';
+busy = false; pump();
+}).catch(()=>{
+if(attempt < 2) setTimeout(()=>run(url, msg, attempt + 1), 150);
+else { statusEl.textContent = '发送失败'; busy = false; pump(); }
+});
 }
 function enqueue(url, msg){ queue.push({url:url, msg:msg}); pump(); }
 function send(codes){ enqueue('/key?codes=' + codes, '已发送'); }
 function withMods(base){ return [...activeMods, ...base.split(',')].join(','); }
-
-// 鼠标快速通道：高频、可丢弃，不进可靠队列、不重试。
-// 位移持续累积，通道空闲时才取用（pull 模型）；最多一个在途请求，绝不丢位移、不堆积。
 let pendX=0,pendY=0,pendW=0,mouseSending=false;
 function pumpMouse(){
-  if(mouseSending || !(pendX||pendY||pendW)) return;
-  const x=pendX,y=pendY,w=pendW; pendX=pendY=pendW=0; mouseSending=true;
-  const url='/mouse?x='+x+'&y='+y+(w?('&wheel='+(w>0?1:-1)):'');
-  fetch(url).catch(()=>{}).then(()=>{ mouseSending=false; pumpMouse(); });
+if(mouseSending || !(pendX||pendY||pendW)) return;
+const x=pendX,y=pendY,w=pendW; pendX=pendY=pendW=0; mouseSending=true;
+const url='/mouse?x='+x+'&y='+y+(w?('&wheel='+(w>0?1:-1)):'');
+fetch(url).catch(()=>{}).then(()=>{ mouseSending=false; pumpMouse(); });
 }
 function sendMove(x,y,w){ pendX+=x; pendY+=y; pendW+=w; pumpMouse(); }
-
 const kbd = document.getElementById('kbd');
 layout.forEach(row=>{
-  const div = document.createElement('div'); div.className='krow';
-  row.forEach(([label,codes,flex])=>{
-    const b = document.createElement('button');
-    b.textContent = label;
-    if(flex) b.style.flex = flex+' 1 0';
-    b.onclick = ()=>send(withMods(codes));
-    div.appendChild(b);
-  });
-  kbd.appendChild(div);
+const div = document.createElement('div'); div.className='krow';
+row.forEach(([label,codes,flex])=>{
+const b = document.createElement('button');
+b.textContent = label;
+if(flex) b.style.flex = flex+' 1 0';
+b.onclick = ()=>send(withMods(codes));
+div.appendChild(b);
 });
-
+kbd.appendChild(div);
+});
 document.querySelectorAll('#mods button').forEach(b=>{
-  b.onclick = ()=>{
-    const m = b.dataset.mod;
-    if(activeMods.has(m)){ activeMods.delete(m); b.classList.remove('active'); }
-    else { activeMods.add(m); b.classList.add('active'); }
-  };
+b.onclick = ()=>{
+const m = b.dataset.mod;
+if(activeMods.has(m)){ activeMods.delete(m); b.classList.remove('active'); }
+else { activeMods.add(m); b.classList.add('active'); }
+};
 });
-
 document.getElementById('send').onclick = ()=>{
-  const t = document.getElementById('text').value;
-  if(!t) return;
-  // HID 键盘无法可靠输入中文；有非 ASCII 字符时明确提示，不静默失效
-  if(/[^\x00-\x7F]/.test(t)){
-    statusEl.textContent='不支持中文，请用英文/拼音';
-    return;
-  }
-  enqueue('/type?text=' + encodeURIComponent(t), '已发送 ' + t.length + ' 字符');
+const t = document.getElementById('text').value;
+if(!t) return;
+if(/[^\x00-\x7F]/.test(t)){
+statusEl.textContent='不支持中文，请用英文/拼音';
+return;
+}
+enqueue('/type?text=' + encodeURIComponent(t), '已发送 ' + t.length + ' 字符');
 };
 document.getElementById('enter').onclick = ()=>send('28');
 document.getElementById('clear').onclick = ()=>{ document.getElementById('text').value=''; };
-
-// ===== 页面切换 =====
 function showPage(which){
-  document.getElementById('page-kbd').classList.toggle('on', which==='kbd');
-  document.getElementById('page-pad').classList.toggle('on', which==='pad');
-  document.getElementById('tab-kbd').classList.toggle('active', which==='kbd');
-  document.getElementById('tab-pad').classList.toggle('active', which==='pad');
+document.getElementById('page-kbd').classList.toggle('on', which==='kbd');
+document.getElementById('page-pad').classList.toggle('on', which==='pad');
+document.getElementById('tab-kbd').classList.toggle('active', which==='kbd');
+document.getElementById('tab-pad').classList.toggle('active', which==='pad');
 }
-
-// ===== 触摸板手势 =====
-// 单指滑动=移动光标，单指轻点=左键，双指轻点=右键，双指上下滑=滚轮
 const pad=document.getElementById('pad');
-const SENS=2.5;            // 移动灵敏度：手指像素 -> HID 增量
-const SLOP=8;              // 判定"轻点"允许的手指抖动像素
-const WHEEL_PX=18;         // 每滚动一格对应的手指位移像素（越小越灵敏）
-const MOVE_MS=25;          // 移动节流：25ms (~40Hz)
+const SENS=2.5;
+const SLOP=8;
+const WHEEL_PX=18;
+const MOVE_MS=25;
 let ts=0,n0=0,moved=false,mx=0,my=0,nx=0,ny=0,wacc=0;
 let accX=0,accY=0,moveTimer=null,gestureDone=false,inGesture=false;
-
 function center(e){
-  let x=0,y=0;
-  for(let i=0;i<e.touches.length;i++){x+=e.touches[i].clientX;y+=e.touches[i].clientY;}
-  return {x:x/e.touches.length,y:y/e.touches.length};
+let x=0,y=0;
+for(let i=0;i<e.touches.length;i++){x+=e.touches[i].clientX;y+=e.touches[i].clientY;}
+return {x:x/e.touches.length,y:y/e.touches.length};
 }
 function flushMove(){
-  moveTimer=null;
-  const x=Math.round(accX*SENS),y=Math.round(accY*SENS);
-  accX=0;accY=0;
-  if(x||y) sendMove(x,y,0);
+moveTimer=null;
+const x=Math.round(accX*SENS),y=Math.round(accY*SENS);
+accX=0;accY=0;
+if(x||y) sendMove(x,y,0);
 }
 function addMove(dx,dy){
-  accX+=dx;accY+=dy;
-  if(!moveTimer) moveTimer=setTimeout(flushMove,MOVE_MS);
+accX+=dx;accY+=dy;
+if(!moveTimer) moveTimer=setTimeout(flushMove,MOVE_MS);
 }
 pad.addEventListener('touchstart',e=>{
-  e.preventDefault();
-  const c=center(e);
-  if(!inGesture || gestureDone){
-    // 新手势（含上一手势已结束）：完整初始化
-    inGesture=true; gestureDone=false;
-    ts=Date.now(); n0=e.touches.length; moved=false; wacc=0;
-    mx=nx=c.x; my=ny=c.y; accX=0; accY=0;
-    if(moveTimer){clearTimeout(moveTimer);moveTimer=null;}
-    pad.classList.add('active');
-  }else{
-    // 后续手指落下：更新手指数、基准点和起点时间（双指先后落下也宽容）
-    n0=e.touches.length; mx=nx=c.x; my=ny=c.y; ts=Date.now();
-  }
+e.preventDefault();
+const c=center(e);
+if(!inGesture || gestureDone){
+inGesture=true; gestureDone=false;
+ts=Date.now(); n0=e.touches.length; moved=false; wacc=0;
+mx=nx=c.x; my=ny=c.y; accX=0; accY=0;
+if(moveTimer){clearTimeout(moveTimer);moveTimer=null;}
+pad.classList.add('active');
+}else{
+n0=e.touches.length; mx=nx=c.x; my=ny=c.y; ts=Date.now();
+}
 },{passive:false});
 pad.addEventListener('touchmove',e=>{
-  e.preventDefault();
-  const c=center(e);
-  if(e.touches.length>=2){
-    // 双指：上下滑动 -> 滚轮
-    const dy=c.y-my; my=c.y; nx=c.x; ny=c.y;
-    wacc-=dy;
-    let w=0;
-    while(wacc>=WHEEL_PX){w++;wacc-=WHEEL_PX;}
-    while(wacc<=-WHEEL_PX){w--;wacc+=WHEEL_PX;}
-    if(w){ sendMove(0,0,w); moved=true; }
-    if(moveTimer){clearTimeout(moveTimer);moveTimer=null;accX=0;accY=0;}
-  }else if(e.touches.length===1 && n0===1){
-    // 单指：滑动 -> 移动光标
-    const dx=c.x-nx,dy=c.y-ny; nx=c.x; ny=c.y;
-    if(Math.abs(c.x-mx)>SLOP||Math.abs(c.y-my)>SLOP) moved=true;
-    if(moved) addMove(dx,dy);
-  }
+e.preventDefault();
+const c=center(e);
+if(e.touches.length>=2){
+const dy=c.y-my; my=c.y; nx=c.x; ny=c.y;
+wacc-=dy;
+let w=0;
+while(wacc>=WHEEL_PX){w++;wacc-=WHEEL_PX;}
+while(wacc<=-WHEEL_PX){w--;wacc+=WHEEL_PX;}
+if(w){ sendMove(0,0,w); moved=true; }
+if(moveTimer){clearTimeout(moveTimer);moveTimer=null;accX=0;accY=0;}
+}else if(e.touches.length===1 && n0===1){
+const dx=c.x-nx,dy=c.y-ny; nx=c.x; ny=c.y;
+if(Math.abs(c.x-mx)>SLOP||Math.abs(c.y-my)>SLOP) moved=true;
+if(moved) addMove(dx,dy);
+}
 },{passive:false});
 function padEnd(e){
-  e.preventDefault();
-  // 还有手指未离开（如双指先抬一根）时不判定，避免中途误触发
-  if(e.touches.length>0){
-    if(moveTimer){clearTimeout(moveTimer);moveTimer=null;flushMove();}
-    return;
-  }
-  // 所有手指已离开：整个手势只判定一次（防 touchend/cancel 重复）
-  if(gestureDone) return;
-  gestureDone=true;
-  inGesture=false;   // 手势结束，允许下一手势重新初始化
-  pad.classList.remove('active');
-  if(moveTimer){clearTimeout(moveTimer);moveTimer=null;flushMove();}
-  if(!moved && Date.now()-ts<500){
-    const btn=n0>=2?2:1; enqueue('/mouse?btn='+btn,btn===2?'右键':'左键');
-  }
+e.preventDefault();
+if(e.touches.length>0){
+if(moveTimer){clearTimeout(moveTimer);moveTimer=null;flushMove();}
+return;
+}
+if(gestureDone) return;
+gestureDone=true;
+inGesture=false;
+pad.classList.remove('active');
+if(moveTimer){clearTimeout(moveTimer);moveTimer=null;flushMove();}
+if(!moved && Date.now()-ts<500){
+const btn=n0>=2?2:1; enqueue('/mouse?btn='+btn,btn===2?'右键':'左键');
+}
 }
 pad.addEventListener('touchend',padEnd,{passive:false});
 pad.addEventListener('touchcancel',padEnd,{passive:false});
