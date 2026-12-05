@@ -224,20 +224,24 @@ setTimeout(function(){ if(!window.__kbdReady) location.reload(); }, 3000);
     .krow button{height:42px;font-size:12px;padding:6px 0;border-radius:4px}
     .hint{font-size:10px}
   }
-  /* 横屏：切换键竖排靠左，铺满视口，垂直空间全部留给键盘/触摸板 */
+  /* 横屏：切换键竖排靠左；不做高度自适应（浏览器标签栏占用无法用 CSS 消除），
+     按内容自然排布、页面可滚动 */
   @media(orientation:landscape){
-    body{height:100dvh;min-height:0;padding:4px 6px;max-width:none;overflow:hidden}
+    body{display:block;height:auto;min-height:0;overflow:visible;
+         padding:4px 6px;max-width:none}
     h1{display:none}
     .tabs{flex-direction:column;position:fixed;left:4px;top:4px;bottom:4px;
           width:44px;margin:0;gap:6px;z-index:10}
     .tabs button{flex:1;min-height:0;padding:4px 2px;font-size:12px;
                  writing-mode:vertical-rl;text-orientation:upright;letter-spacing:2px}
     .page{padding-left:54px}
+    .page.on{display:block}
     .card{padding:4px;margin-bottom:4px}
-    #page-kbd>.card:first-child textarea{min-height:26px}
+    #page-kbd>.card:first-child textarea{min-height:52px}
+    #page-pad #pad{height:300px;min-height:0}
     .hint{display:none}
     .krow{gap:3px}
-    .krow button{height:clamp(26px,7vh,38px);font-size:12px;padding:2px 0}
+    .krow button{height:38px;font-size:12px;padding:2px 0}
   }
 </style>
 </head>
