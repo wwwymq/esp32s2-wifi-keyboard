@@ -80,36 +80,33 @@ def _clip(v):
     return v
 
 
-def mouse_action(btn=0, dx=0, dy=0, wheel=0):
-    """发送一次鼠标动作：按键点击和/或位移/滚轮。
+_MOUSE_HELD = 0
 
-    鼠标相对位移一帧即可表达（限幅 ±127），不再拆成多帧，
-    减少 USB HID 报告数量以降低延迟。小位移用 &0xFF 保留有符号值。
-    """
+
+def _mouse_report(btn=0, dx=0, dy=0, wheel=0):
+    _MRPT[0] = btn & 0x07
+    _MRPT[1] = _clip(dx) & 0xFF
+    _MRPT[2] = _clip(dy) & 0xFF
+    _MRPT[3] = _clip(wheel) & 0xFF
+    mouse.send_report(_MRPT)
+
+
+def mouse_action(btn=0, dx=0, dy=0, wheel=0, down=0, up=0):
+    """发送点击、位移、滚轮，或按住/释放按键；按住状态跨请求保持。"""
+    global _MOUSE_HELD
     if mouse is None:
         return
     try:
-        # 位移/滚轮：单次 report + 归零帧
-        if dx or dy or wheel:
-            _MRPT[0] = 0
-            _MRPT[1] = _clip(dx) & 0xFF
-            _MRPT[2] = _clip(dy) & 0xFF
-            _MRPT[3] = _clip(wheel) & 0xFF
-            mouse.send_report(_MRPT)
-            _MRPT[1] = 0
-            _MRPT[2] = 0
-            _MRPT[3] = 0
-            mouse.send_report(_MRPT)
-        # 按键点击：按下→释放
+        _MOUSE_HELD = (_MOUSE_HELD | (down & 0x07)) & ~(up & 0x07)
         if btn:
-            _MRPT[0] = btn & 0x07
-            _MRPT[1] = 0
-            _MRPT[2] = 0
-            _MRPT[3] = 0
-            mouse.send_report(_MRPT)
+            _mouse_report(_MOUSE_HELD | (btn & 0x07))
             time.sleep(0.03)
-            _MRPT[0] = 0
-            mouse.send_report(_MRPT)
+            _mouse_report(_MOUSE_HELD)
+        if dx or dy or wheel:
+            _mouse_report(_MOUSE_HELD, dx, dy, wheel)
+            _mouse_report(_MOUSE_HELD)
+        elif down or up:
+            _mouse_report(_MOUSE_HELD)
     except Exception:
         pass
 
@@ -165,137 +162,7 @@ def type_text(s):
 REQ_BUF = bytearray(2048)
 
 HTML = r"""
-<!DOCTYPE html>
-<html lang="zh-CN">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
-<title>ESP32-S2 虚拟键盘</title>
-<script>
-setTimeout(function(){if(!window.__kbdReady)location.reload()},3000);
-document.addEventListener('dblclick',function(e){e.preventDefault()},false);
-document.addEventListener('gesturestart',function(e){e.preventDefault()},false);
-document.addEventListener('gesturechange',function(e){e.preventDefault()},false);
-document.addEventListener('touchstart',function(e){if(e.touches.length>1)e.preventDefault()},{passive:false,capture:true});
-document.addEventListener('touchmove',function(e){if(e.touches.length>1)e.preventDefault()},{passive:false,capture:true});
-</script>
-<style>
-  :root{--bg:#f5f6f8;--card:#fff;--key:#fff;--keyb:#d9dce1;--accent:#2b6cb0;--text:#1a202c}
-  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-  /* 禁止双击/多指缩放，仅保留单指滚动；触摸板自身仍可多点触控 */
-  html,body{touch-action:pan-x pan-y;overscroll-behavior:none}
-  button,textarea{touch-action:pan-x pan-y}
-  html{height:100%}
-  body{margin:0 auto;min-height:100vh;min-height:100dvh;display:flex;flex-direction:column;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;background:var(--bg);color:var(--text);padding:10px;max-width:820px}
-  h1{font-size:16px;margin:4px 0 10px}
-  .card{background:var(--card);border-radius:10px;padding:10px;margin-bottom:10px;box-shadow:0 1px 3px rgba(0,0,0,.08)}
-  textarea{width:100%;min-height:66px;font-size:16px;padding:8px;border:1px solid #ccc;border-radius:6px;resize:vertical}
-  .row{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}
-  button{font:inherit;font-size:14px;padding:8px 10px;border:1px solid var(--keyb);border-bottom-width:3px;border-radius:6px;background:var(--key);color:var(--text);cursor:pointer;min-width:38px}
-  button:active{transform:translateY(1px);border-bottom-width:1px}
-  button.primary{background:var(--accent);color:#fff;border-color:#1f5a99}
-  button.mod.active{background:#f6ad55;color:#222;border-color:#c05621}
-  button.wide{flex:1}
-  .kbd{display:flex;flex-direction:column;gap:5px}
-  .krow{display:flex;gap:4px;justify-content:center}
-  .krow button{flex:1 1 0;min-width:0;height:44px;padding:8px 1px;font-size:13px;overflow:hidden;white-space:nowrap}
-  .hint{font-size:12px;color:#666;margin-top:6px;line-height:1.5}
-  #status{font-size:12px;color:#2f855a;font-weight:normal}
-  .tabs{display:flex;gap:6px;margin-bottom:10px}
-  .tabs button{flex:1;padding:10px;font-size:14px;border-radius:8px}
-  .tabs button.active{background:var(--accent);color:#fff;border-color:#1f5a99}
-  .page{display:none;flex:1;min-height:0;flex-direction:column}
-  .page.on{display:flex}
-  /* 键盘页：文本框吃掉剩余高度自适应，按钮保持固定高度不拉伸 */
-  #page-kbd>.card:first-child{flex:1;min-height:0;display:flex;flex-direction:column}
-  #page-kbd>.card:first-child textarea{flex:1;min-height:52px}
-  /* 触摸板页：pad 填满剩余高度 */
-  #page-pad>.card{flex:1;min-height:0;display:flex;flex-direction:column}
-  #page-pad #pad{flex:1;min-height:0}
-  #pad{touch-action:none;position:relative;width:100%;height:60vh;min-height:340px;
-       border:2px dashed var(--keyb);border-radius:12px;background:linear-gradient(135deg,#fafbfc,#eef1f5);
-       display:flex;align-items:center;justify-content:center;text-align:center;
-       color:#718096;font-size:14px;padding:16px;user-select:none;-webkit-user-select:none}
-  #pad.active{background:linear-gradient(135deg,#e6f0fa,#d9e8f7);border-color:var(--accent)}
-  @media(max-width:600px){
-    .tabs{margin-bottom:6px}
-    .tabs button{padding:8px;font-size:13px}
-    #pad{height:64vh;min-height:300px;font-size:12px}
-    body{padding:6px}
-    h1{font-size:14px;margin:2px 0 6px}
-    .card{padding:6px;border-radius:8px;margin-bottom:6px}
-    textarea{min-height:52px;font-size:16px;padding:6px}
-    .row{gap:4px;margin-top:6px}
-    button{font-size:12px;padding:6px 2px}
-    .krow{gap:2px}
-    .krow button{height:42px;font-size:12px;padding:6px 0;border-radius:4px}
-    .hint{font-size:10px}
-  }
-  /* 横屏：切换键竖排靠左；不做高度自适应（浏览器标签栏占用无法用 CSS 消除），
-     按内容自然排布、页面可滚动 */
-  @media(orientation:landscape){
-    body{display:block;height:auto;min-height:0;overflow:visible;
-         padding:4px 6px;max-width:none}
-    h1{display:none}
-    .tabs{flex-direction:column;position:fixed;left:4px;top:4px;bottom:4px;
-          width:44px;margin:0;gap:6px;z-index:10}
-    .tabs button{flex:1;min-height:0;padding:4px 2px;font-size:12px;
-                 writing-mode:vertical-rl;text-orientation:upright;letter-spacing:2px}
-    .page{padding-left:54px}
-    .page.on{display:block}
-    .card{padding:4px;margin-bottom:4px}
-    #page-kbd>.card:first-child textarea{min-height:52px}
-    #page-pad #pad{height:calc(100vh - 16px);min-height:340px}
-    .hint{display:none}
-    .krow{gap:3px}
-    .krow button{height:38px;font-size:12px;padding:2px 0}
-  }
-</style>
-</head>
-<body>
-<h1>ESP32-S2 虚拟键盘 <span id="status">就绪</span></h1>
-
-<div class="tabs">
-  <button id="tab-kbd" class="active" onclick="showPage('kbd')">⌨ 键盘</button>
-  <button id="tab-pad" onclick="showPage('pad')">▣ 触摸板</button>
-</div>
-
-<div class="page on" id="page-kbd">
-<div class="card">
-  <textarea id="text" placeholder="输入英文、数字、符号后点发送，将在 N1 上逐字键入（不支持中文）。"></textarea>
-  <div class="row">
-    <button class="primary wide" id="send">发送文本</button>
-    <button id="enter">回车</button>
-    <button id="clear">清空</button>
-  </div>
-  <div class="hint">仅支持 ASCII 字符（英文/数字/符号）；换行转为回车。中文请在 N1 上用输入法，或改用拼音字母。</div>
-</div>
-
-<div class="card">
-  <div class="krow" id="mods">
-    <button class="mod" data-mod="E0">Ctrl</button>
-    <button class="mod" data-mod="E1">⇧</button>
-    <button class="mod" data-mod="E2">Alt</button>
-    <button class="mod" data-mod="E3">⊞</button>
-    <button class="mod" data-mod="E4">RCtrl</button>
-    <button class="mod" data-mod="E5">R⇧</button>
-    <button class="mod" data-mod="E6">AltG</button>
-  </div>
-  <div class="hint">修饰键为粘滞模式：点亮后再点字母即为组合键，再点一次取消。</div>
-  <div class="kbd" id="kbd"></div>
-</div>
-</div><!-- /page-kbd -->
-
-<div class="page" id="page-pad">
-  <div class="card">
-    <div id="pad">
-      <div>单指滑动 = 移动光标<br>单指轻点 = 左键<br>双指轻点 = 右键<br>双指上下滑 = 滚动</div>
-    </div>
-    <div class="hint">像手机触摸板一样操作。单指滑动移动光标、轻点是左键；两指轻点是右键，两指一起上下滑是滚动。</div>
-  </div>
-</div><!-- /page-pad -->
-
-<script>const layout = [
+<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"><title>ESP32-S2 虚拟键盘</title><script>setTimeout(function(){if(!window.__kbdReady)location.reload()},3000);document.addEventListener('dblclick',function(e){e.preventDefault()},false);document.addEventListener('gesturestart',function(e){e.preventDefault()},false);document.addEventListener('gesturechange',function(e){e.preventDefault()},false);document.addEventListener('touchstart',function(e){if(e.touches.length>1)e.preventDefault()},{passive:false,capture:true});document.addEventListener('touchmove',function(e){if(e.touches.length>1)e.preventDefault()},{passive:false,capture:true});</script><style> :root{--bg:#f5f6f8;--card:#fff;--key:#fff;--keyb:#d9dce1;--accent:#2b6cb0;--text:#1a202c}*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}html,body{touch-action:pan-x pan-y;overscroll-behavior:none}button,textarea{touch-action:pan-x pan-y}html{height:100%}body{margin:0 auto;min-height:100dvh;display:flex;flex-direction:column;font-family:Arial,sans-serif;background:var(--bg);color:var(--text);padding:10px;max-width:820px}h1{font-size:16px;margin:4px 0 10px}.card{background:var(--card);border-radius:10px;padding:10px;margin-bottom:10px;box-shadow:0 1px 3px rgba(0,0,0,.08)}textarea{width:100%;min-height:66px;font-size:16px;padding:8px;border:1px solid #ccc;border-radius:6px;resize:vertical}.row{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}button{font:inherit;font-size:14px;padding:8px 10px;border:1px solid var(--keyb);border-bottom-width:3px;border-radius:6px;background:var(--key);color:var(--text);cursor:pointer;min-width:38px}button:active{transform:translateY(1px);border-bottom-width:1px}button.primary{background:var(--accent);color:#fff;border-color:#1f5a99}button.mod.active{background:#f6ad55;color:#222;border-color:#c05621}button.wide{flex:1}.kbd{display:flex;flex-direction:column;gap:5px}.krow{display:flex;gap:4px;justify-content:center}.krow button{flex:1 1 0;min-width:0;height:44px;padding:8px 1px;font-size:13px;overflow:hidden;white-space:nowrap}.hint{font-size:12px;color:#666;margin-top:6px;line-height:1.5}#status{font-size:12px;color:#2f855a;font-weight:normal}.tabs{display:flex;gap:6px;margin-bottom:10px}.tabs button{flex:1;padding:10px;font-size:14px;border-radius:8px}.tabs button.active{background:var(--accent);color:#fff;border-color:#1f5a99}.page{display:none;flex:1;min-height:0;flex-direction:column}.page.on{display:flex}/* 键盘页：文本框吃掉剩余高度自适应，按钮保持固定高度不拉伸 */ #page-kbd>.card:first-child{flex:1;min-height:0;display:flex;flex-direction:column}#page-kbd>.card:first-child textarea{flex:1;min-height:52px}/* 触摸板页：pad 填满剩余高度 */ #page-pad>.card{flex:1;min-height:0;display:flex;flex-direction:column}#page-pad #pad{flex:1;min-height:0}#pad{touch-action:none;position:relative;width:100%;height:60vh;min-height:340px;border:2px dashed var(--keyb);border-radius:12px;background:linear-gradient(135deg,#fafbfc,#eef1f5);display:flex;align-items:center;justify-content:center;text-align:center;color:#718096;font-size:14px;padding:16px;user-select:none;-webkit-user-select:none}#pad.active{background:linear-gradient(135deg,#e6f0fa,#d9e8f7);border-color:var(--accent)}#mbtns{display:flex;gap:6px;margin-top:8px}#mbtns button{flex:1;padding:10px 4px}@media(max-width:600px){.tabs{margin-bottom:6px}.tabs button{padding:8px;font-size:13px}#pad{height:64vh;min-height:300px;font-size:12px}body{padding:6px}h1{font-size:14px;margin:2px 0 6px}.card{padding:6px;border-radius:8px;margin-bottom:6px}textarea{min-height:52px;font-size:16px;padding:6px}.row{gap:4px;margin-top:6px}button{font-size:12px;padding:6px 2px}.krow{gap:2px}.krow button{height:42px;font-size:12px;padding:6px 0;border-radius:4px}.hint{font-size:10px}}/* 横屏：切换键竖排靠左；不做高度自适应（浏览器标签栏占用无法用 CSS 消除）， 按内容自然排布、页面可滚动 */ @media(orientation:landscape){body{display:block;height:auto;min-height:0;overflow:visible;padding:4px 6px;max-width:none}h1{display:none}.tabs{flex-direction:column;position:fixed;left:4px;top:4px;bottom:4px;width:44px;margin:0;gap:6px;z-index:10}.tabs button{flex:1;min-height:0;padding:4px 2px;font-size:12px;writing-mode:vertical-rl;text-orientation:upright;letter-spacing:2px}.page{padding-left:54px}.page.on{display:block}.card{padding:4px;margin-bottom:4px}#page-kbd>.card:first-child textarea{min-height:52px}#page-pad #pad{height:calc(100vh - 16px);min-height:340px}.hint{display:none}.krow{gap:3px}.krow button{height:38px;font-size:12px;padding:2px 0}}</style></head><body><h1>ESP32-S2 虚拟键盘 <span id="status">就绪</span></h1><div class="tabs"><button id="tab-kbd" class="active" onclick="showPage('kbd')">⌨ 键盘</button><button id="tab-pad" onclick="showPage('pad')">▣ 触摸板</button></div><div class="page on" id="page-kbd"><div class="card"><textarea id="text" placeholder="输入英文、数字、符号后点发送，将在 N1 上逐字键入（不支持中文）。"></textarea><div class="row"><button class="primary wide" id="send">发送文本</button><button id="enter">回车</button><button id="clear">清空</button></div><div class="hint">仅支持 ASCII 字符（英文/数字/符号）；换行转为回车。中文请在 N1 上用输入法，或改用拼音字母。</div></div><div class="card"><div class="krow" id="mods"><button class="mod" data-mod="E0">Ctrl</button><button class="mod" data-mod="E1">⇧</button><button class="mod" data-mod="E2">Alt</button><button class="mod" data-mod="E3">⊞</button><button class="mod" data-mod="E4">RCtrl</button><button class="mod" data-mod="E5">R⇧</button><button class="mod" data-mod="E6">AltG</button></div><div class="hint">修饰键为粘滞模式：点亮后再点字母即为组合键，再点一次取消。</div><div class="kbd" id="kbd"></div></div></div><!-- /page-kbd --><div class="page" id="page-pad"><div class="card"><div id="pad"><div>单指滑动=移动<br>轻点=左键<br>双击第二下按住=拖动<br>双指轻点=右键<br>双指滑动=滚动</div></div><div id="mbtns"><button data-mouse="1">左键</button><button data-mouse="4">中键</button><button data-mouse="2">右键</button></div></div></div><!-- /page-pad --><script>const layout=[
 [['Esc','29'],['F1','3A'],['F2','3B'],['F3','3C'],['F4','3D'],['F5','3E'],['F6','3F'],['F7','40'],['F8','41'],['F9','42'],['F10','43'],['F11','44'],['F12','45']],
 [['`','35'],['1','1E'],['2','1F'],['3','20'],['4','21'],['5','22'],['6','23'],['7','24'],['8','25'],['9','26'],['0','27'],['-','2D'],['=','2E'],['⌫','2A']],
 [['Tab','2B'],['Q','14'],['W','1A'],['E','08'],['R','15'],['T','17'],['Y','1C'],['U','18'],['I','0C'],['O','12'],['P','13'],['[','2F'],[']','30'],['\\','31']],
@@ -303,149 +170,7 @@ document.addEventListener('touchmove',function(e){if(e.touches.length>1)e.preven
 [['⇧','E1'],['Z','1D'],['X','1B'],['C','06'],['V','19'],['B','05'],['N','11'],['M','10'],[',','36'],['.','37'],['/','38'],['⇧','E5']],
 [['Ctrl','E0'],['⊞','E3'],['Alt','E2'],['AltG','E6'],['Ctrl','E4'],['←','50'],['↑','52'],['↓','51'],['→','4F']],
 [['Ins','49'],['Hm','4A'],['Pu','4B'],['Pd','4E'],['End','4D'],['Space','2C',5],['Del','4C'],['C+C','E0,06'],['C+V','E0,19'],['C+A','E0,04']]
-];
-const activeMods = new Set();
-const statusEl = document.getElementById('status');
-fetch('/status').then(r=>r.json()).then(j=>{
-if(!j.mouse) statusEl.textContent='鼠标未启用';
-}).catch(()=>{});
-let busy = false, queue = [];
-function pump(){
-if(busy || !queue.length) return;
-busy = true;
-const job = queue.shift();
-run(job.url, job.msg, 0);
-}
-function run(url, msg, attempt){
-fetch(url).then(r=>{
-if(!r.ok) throw new Error('HTTP ' + r.status);
-statusEl.textContent = msg || '已发送';
-busy = false; pump();
-}).catch(()=>{
-if(attempt < 2) setTimeout(()=>run(url, msg, attempt + 1), 150);
-else { statusEl.textContent = '发送失败'; busy = false; pump(); }
-});
-}
-function enqueue(url, msg){ queue.push({url:url, msg:msg}); pump(); }
-function send(codes){ enqueue('/key?codes=' + codes, '已发送'); }
-function withMods(base){ return [...activeMods, ...base.split(',')].join(','); }
-let pendX=0,pendY=0,pendW=0,mouseSending=false;
-function pumpMouse(){
-if(mouseSending || !(pendX||pendY||pendW)) return;
-const x=pendX,y=pendY,w=pendW; pendX=pendY=pendW=0; mouseSending=true;
-const url='/mouse?x='+x+'&y='+y+(w?('&wheel='+(w>0?1:-1)):'');
-fetch(url).catch(()=>{}).then(()=>{ mouseSending=false; pumpMouse(); });
-}
-function sendMove(x,y,w){ pendX+=x; pendY+=y; pendW+=w; pumpMouse(); }
-const kbd = document.getElementById('kbd');
-layout.forEach(row=>{
-const div = document.createElement('div'); div.className='krow';
-row.forEach(([label,codes,flex])=>{
-const b = document.createElement('button');
-b.textContent = label;
-if(flex) b.style.flex = flex+' 1 0';
-b.onclick = ()=>send(withMods(codes));
-div.appendChild(b);
-});
-kbd.appendChild(div);
-});
-document.querySelectorAll('#mods button').forEach(b=>{
-b.onclick = ()=>{
-const m = b.dataset.mod;
-if(activeMods.has(m)){ activeMods.delete(m); b.classList.remove('active'); }
-else { activeMods.add(m); b.classList.add('active'); }
-};
-});
-document.getElementById('send').onclick = ()=>{
-const t = document.getElementById('text').value;
-if(!t) return;
-if(/[^\x00-\x7F]/.test(t)){
-statusEl.textContent='不支持中文，请用英文/拼音';
-return;
-}
-enqueue('/type?text=' + encodeURIComponent(t), '已发送 ' + t.length + ' 字符');
-};
-document.getElementById('enter').onclick = ()=>send('28');
-document.getElementById('clear').onclick = ()=>{ document.getElementById('text').value=''; };
-function showPage(which){
-document.getElementById('page-kbd').classList.toggle('on', which==='kbd');
-document.getElementById('page-pad').classList.toggle('on', which==='pad');
-document.getElementById('tab-kbd').classList.toggle('active', which==='kbd');
-document.getElementById('tab-pad').classList.toggle('active', which==='pad');
-}
-const pad=document.getElementById('pad');
-const SENS=2.5;
-const SLOP=8;
-const WHEEL_PX=18;
-const MOVE_MS=25;
-let ts=0,n0=0,moved=false,mx=0,my=0,nx=0,ny=0,wacc=0;
-let accX=0,accY=0,moveTimer=null,gestureDone=false,inGesture=false;
-function center(e){
-let x=0,y=0;
-for(let i=0;i<e.touches.length;i++){x+=e.touches[i].clientX;y+=e.touches[i].clientY;}
-return {x:x/e.touches.length,y:y/e.touches.length};
-}
-function flushMove(){
-moveTimer=null;
-const x=Math.round(accX*SENS),y=Math.round(accY*SENS);
-accX=0;accY=0;
-if(x||y) sendMove(x,y,0);
-}
-function addMove(dx,dy){
-accX+=dx;accY+=dy;
-if(!moveTimer) moveTimer=setTimeout(flushMove,MOVE_MS);
-}
-pad.addEventListener('touchstart',e=>{
-e.preventDefault();
-const c=center(e);
-if(!inGesture || gestureDone){
-inGesture=true; gestureDone=false;
-ts=Date.now(); n0=e.touches.length; moved=false; wacc=0;
-mx=nx=c.x; my=ny=c.y; accX=0; accY=0;
-if(moveTimer){clearTimeout(moveTimer);moveTimer=null;}
-pad.classList.add('active');
-}else{
-n0=e.touches.length; mx=nx=c.x; my=ny=c.y; ts=Date.now();
-}
-},{passive:false});
-pad.addEventListener('touchmove',e=>{
-e.preventDefault();
-const c=center(e);
-if(e.touches.length>=2){
-const dy=c.y-my; my=c.y; nx=c.x; ny=c.y;
-wacc-=dy;
-let w=0;
-while(wacc>=WHEEL_PX){w++;wacc-=WHEEL_PX;}
-while(wacc<=-WHEEL_PX){w--;wacc+=WHEEL_PX;}
-if(w){ sendMove(0,0,w); moved=true; }
-if(moveTimer){clearTimeout(moveTimer);moveTimer=null;accX=0;accY=0;}
-}else if(e.touches.length===1 && n0===1){
-const dx=c.x-nx,dy=c.y-ny; nx=c.x; ny=c.y;
-if(Math.abs(c.x-mx)>SLOP||Math.abs(c.y-my)>SLOP) moved=true;
-if(moved) addMove(dx,dy);
-}
-},{passive:false});
-function padEnd(e){
-e.preventDefault();
-if(e.touches.length>0){
-if(moveTimer){clearTimeout(moveTimer);moveTimer=null;flushMove();}
-return;
-}
-if(gestureDone) return;
-gestureDone=true;
-inGesture=false;
-pad.classList.remove('active');
-if(moveTimer){clearTimeout(moveTimer);moveTimer=null;flushMove();}
-if(!moved && Date.now()-ts<500){
-const btn=n0>=2?2:1; enqueue('/mouse?btn='+btn,btn===2?'右键':'左键');
-}
-}
-pad.addEventListener('touchend',padEnd,{passive:false});
-pad.addEventListener('touchcancel',padEnd,{passive:false});
-window.__kbdReady=1;
-</script>
-</body>
-</html>
+];const activeMods=new Set();const statusEl=document.getElementById('status');fetch('/status').then(r=>r.json()).then(j=>{if(!j.mouse)statusEl.textContent='鼠标未启用';}).catch(()=>{});let busy=false,queue=[];function pump(){if(busy||!queue.length)return;busy=true;const job=queue.shift();run(job.url,job.msg,0);}function run(url,msg,attempt){fetch(url).then(r=>{if(!r.ok)throw new Error('HTTP '+r.status);statusEl.textContent=msg||'已发送';busy=false;pump();}).catch(()=>{if(attempt<2)setTimeout(()=>run(url,msg,attempt+1),150);else{statusEl.textContent='发送失败';busy=false;pump();}});}function enqueue(url,msg){queue.push({url:url,msg:msg});pump();}function send(codes){enqueue('/key?codes='+codes,'已发送');}function withMods(base){return[...activeMods,...base.split(',')].join(',');}let pendX=0,pendY=0,pendW=0,mouseSending=false;function pumpMouse(){if(mouseSending||!(pendX||pendY||pendW))return;const x=pendX,y=pendY,w=pendW;pendX=pendY=pendW=0;mouseSending=true;const url='/mouse?x='+x+'&y='+y+(w?('&wheel='+(w>0?1:-1)):'');fetch(url).catch(()=>{}).then(()=>{mouseSending=false;pumpMouse();});}function sendMove(x,y,w){pendX+=x;pendY+=y;pendW+=w;pumpMouse();}const kbd=document.getElementById('kbd');layout.forEach(row=>{const div=document.createElement('div');div.className='krow';row.forEach(([label,codes,flex])=>{const b=document.createElement('button');b.textContent=label;if(flex)b.style.flex=flex+' 1 0';b.onclick=()=>send(withMods(codes));div.appendChild(b);});kbd.appendChild(div);});document.querySelectorAll('#mods button').forEach(b=>{b.onclick=()=>{const m=b.dataset.mod;if(activeMods.has(m)){activeMods.delete(m);b.classList.remove('active');}else{activeMods.add(m);b.classList.add('active');}};});document.getElementById('send').onclick=()=>{const t=document.getElementById('text').value;if(!t)return;if(/[^\x00-\x7F]/.test(t)){statusEl.textContent='不支持中文，请用英文/拼音';return;}enqueue('/type?text='+encodeURIComponent(t),'已发送 '+t.length+' 字符');};document.getElementById('enter').onclick=()=>send('28');document.getElementById('clear').onclick=()=>{document.getElementById('text').value='';};function showPage(which){document.getElementById('page-kbd').classList.toggle('on',which==='kbd');document.getElementById('page-pad').classList.toggle('on',which==='pad');document.getElementById('tab-kbd').classList.toggle('active',which==='kbd');document.getElementById('tab-pad').classList.toggle('active',which==='pad');}const pad=document.getElementById('pad');const SENS=2.5,SLOP=8,WHEEL_PX=18,MOVE_MS=25;let ts=0,n0=0,moved=false,mx=0,my=0,nx=0,ny=0,wacc=0;let accX=0,accY=0,moveTimer=null,gestureDone=false,inGesture=false;let lastTap=0,drag=false,mouseChain=Promise.resolve();function mouseCmd(url,msg){if(msg)statusEl.textContent=msg;mouseChain=mouseChain.then(()=>fetch(url).catch(()=>{}));return mouseChain;}document.querySelectorAll('#mbtns button').forEach(b=>{b.onclick=()=>mouseCmd('/mouse?btn='+b.dataset.mouse,b.textContent);});function center(e){let x=0,y=0;for(let i=0;i<e.touches.length;i++){x+=e.touches[i].clientX;y+=e.touches[i].clientY;}return{x:x/e.touches.length,y:y/e.touches.length};}function flushMove(){moveTimer=null;const x=Math.round(accX*SENS),y=Math.round(accY*SENS);accX=0;accY=0;if(x||y){if(drag)mouseCmd('/mouse?x='+x+'&y='+y);else sendMove(x,y,0);}}function addMove(dx,dy){accX+=dx;accY+=dy;if(!moveTimer)moveTimer=setTimeout(flushMove,MOVE_MS);}function endDrag(){if(moveTimer){clearTimeout(moveTimer);moveTimer=null;flushMove();}drag=false;moved=true;mouseCmd('/mouse?up=1');lastTap=0;}pad.addEventListener('touchstart',e=>{e.preventDefault();const c=center(e),now=Date.now();if(!inGesture||gestureDone){inGesture=true;gestureDone=false;ts=now;n0=e.touches.length;moved=false;wacc=0;mx=nx=c.x;my=ny=c.y;accX=0;accY=0;if(moveTimer){clearTimeout(moveTimer);moveTimer=null;}if(n0===1&&now-lastTap>=80&&now-lastTap<350){drag=true;moved=true;mouseCmd('/mouse?down=1','按住拖动');}pad.classList.add('active');}else{if(drag)endDrag();n0=e.touches.length;mx=nx=c.x;my=ny=c.y;ts=now;}},{passive:false});pad.addEventListener('touchmove',e=>{e.preventDefault();const c=center(e);if(e.touches.length>=2){if(drag)endDrag();const dy=c.y-my;my=c.y;nx=c.x;ny=c.y;wacc-=dy;let w=0;while(wacc>=WHEEL_PX){w++;wacc-=WHEEL_PX;}while(wacc<=-WHEEL_PX){w--;wacc+=WHEEL_PX;}if(w){sendMove(0,0,w);moved=true;}if(moveTimer){clearTimeout(moveTimer);moveTimer=null;accX=0;accY=0;}}else if(e.touches.length===1&&n0===1){const dx=c.x-nx,dy=c.y-ny;nx=c.x;ny=c.y;if(!drag&&(Math.abs(c.x-mx)>SLOP||Math.abs(c.y-my)>SLOP))moved=true;if(moved)addMove(dx,dy);}},{passive:false});function padEnd(e){e.preventDefault();if(e.touches.length>0){if(moveTimer){clearTimeout(moveTimer);moveTimer=null;flushMove();}return;}if(gestureDone)return;gestureDone=true;inGesture=false;pad.classList.remove('active');if(drag){endDrag();return;}if(moveTimer){clearTimeout(moveTimer);moveTimer=null;flushMove();}if(!moved&&Date.now()-ts<500){const btn=n0>=2?2:1;enqueue('/mouse?btn='+btn,btn===2?'右键':'左键');if(n0===1&&Date.now()-ts<250)lastTap=Date.now();}}pad.addEventListener('touchend',padEnd,{passive:false});pad.addEventListener('touchcancel',padEnd,{passive:false});window.__kbdReady=1;</script></body></html>
 """
 
 
@@ -569,8 +294,16 @@ def handle(conn, data):
             wheel = int(params.get("wheel", "0"))
         except Exception:
             wheel = 0
+        try:
+            down = int(params.get("down", "0"))
+        except Exception:
+            down = 0
+        try:
+            up = int(params.get("up", "0"))
+        except Exception:
+            up = 0
         respond(conn, "ok")
-        mouse_action(btn, dx, dy, wheel)
+        mouse_action(btn, dx, dy, wheel, down, up)
         return
     return respond(conn, "not found", code="404 Not Found")
 
