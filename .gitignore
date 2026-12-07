@@ -1,0 +1,22 @@
+# ---- Python ----
+__pycache__/
+*.pyc
+*.pyo
+
+# ---- workbench tooling state (keep the memory notes) ----
+.workbuddy/*
+!.workbuddy/memory/
+
+# ---- re-downloadable / redundant artefacts ----
+# original archive from the library drive; its source + history now live in this repo
+esp32s2/*.zip
+# official firmware image: https://downloads.circuitpython.org/bin/lolin_s2_mini/en_US/
+esp32s2/*.bin
+# safety copy of the nested repo that shipped inside the zip (already merged into history)
+esp32s2/backup/
+
+# ---- editors / OS ----
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
