@@ -29,7 +29,7 @@
 ## 快速开始
 
 1. 给 ESP32-S2 烧录 CircuitPython 10.x。
-2. 把本目录的 `boot.py` 和 `code.py` 复制到 CIRCUITPY 盘的根目录。
+2. 把 `esp32s2/src/esp32s2_wifi_keyboard_circuitpython/` 下的 `boot.py` 和 `code.py` 复制到 CIRCUITPY 盘的根目录。
 3. **断电重插（硬复位）一次**——这是必须的，见下方"已知问题"。
 4. 把 ESP32-S2 的原生 USB 口接到 N1。
 5. 手机连接 WiFi：`ESP32S2-KEYBOARD`，密码 `12345678`。
@@ -164,6 +164,8 @@ curl --noproxy '*' 'http://192.168.4.1/status'              # 状态诊断
 
 ## 文件说明
 
+固件文件位于 `esp32s2/src/esp32s2_wifi_keyboard_circuitpython/`：
+
 | 文件 | 说明 |
 |------|------|
 | `boot.py` | 上电时配置 USB HID（键盘 + 鼠标）。改动后需硬复位。 |
@@ -180,4 +182,4 @@ curl --noproxy '*' 'http://192.168.4.1/status'              # 状态诊断
 
 ## 开发历史
 
-本实现经多轮迭代：初版 Arduino-ESP32 方案（历史归档见 `archive/esp32s2_wifi_keyboard/`）→ 改 CircuitPython 零依赖 → 修复页面访问与请求头读取 → 竖屏适配 → 触摸板 → 性能与布局优化 → 手势状态机修复 → HTTP 逐帧改 WebSocket 低延迟通道（16ms 节流 + 服务端 4 帧限流 + 死机兜底）→ 横向滚轮（自定义 5 字节描述符）尝试失败、回退标准 4 字节鼠标 → 布局 / 主题 / 滚动灵敏度细化。详细调试记录见工作区 memory 日志。
+本实现经多轮迭代：初版 Arduino-ESP32 方案（历史版本，未纳入本仓库）→ 改 CircuitPython 零依赖 → 修复页面访问与请求头读取 → 竖屏适配 → 触摸板 → 性能与布局优化 → 手势状态机修复 → HTTP 逐帧改 WebSocket 低延迟通道（16ms 节流 + 服务端 4 帧限流 + 死机兜底）→ 横向滚轮（自定义 5 字节描述符）尝试失败、回退标准 4 字节鼠标 → 布局 / 主题 / 滚动灵敏度细化。详细调试记录见工作区 memory 日志。
